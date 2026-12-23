@@ -1,0 +1,16 @@
+{
+  "name": "amie-to-granola",
+  "version": "1.0.0",
+  "description": "Copy every meeting transcript from Amie into Granola. One file, zero dependencies, browser sign-in.",
+  "type": "module",
+  "bin": { "amie-to-granola": "amie-to-granola.mjs" },
+  "files": ["amie-to-granola.mjs", "README.md", "LICENSE"],
+  "scripts": { "test": "node test/e2e.mjs" },
+  "engines": { "node": ">=18" },
+  "keywords": ["amie", "granola", "meeting-notes", "transcripts", "migration", "mcp", "import"],
+  "author": "Orlando Osorio (https://www.orlandosorio.com)",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/orlosorio/amie-to-granola.git" },
+  "homepage": "https://www.orlandosorio.com/amie-to-granola",
+  "bugs": { "url": "https://github.com/orlosorio/amie-to-granola/issues" }
+}
