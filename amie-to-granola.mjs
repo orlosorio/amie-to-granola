@@ -439,8 +439,21 @@ export function convert(note) {
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
-const DAILY_RE = /(daily|24.?hour|quota|import limit|limit (?:reached|exceeded)|too many imports)/i;
+const DAILY_RE = /(daily|24.?hour|quota|import limit|too many imports)/i;
 const RATE_RE = /(rate.?limit|too many requests|try again)/i;
+const PACE_MS = parseInt(process.env.A2G_PACE_MS || '6500', 10); // Granola's sustained rate once its burst allowance is used
+let paceMs = 0;
+
+// Reads Granola's structured error, when there is one: {"error":{"code":"rate_limit","retry_after_seconds":1,...}}
+function limitInfo(msg) {
+  const m = msg.match(/\{\s*"error"\s*:\s*\{[\s\S]*?\}\s*\}/);
+  let err = null;
+  if (m) { try { err = JSON.parse(m[0]).error; } catch {} }
+  const wait = Number(err?.retry_after_seconds);
+  const rate = err?.code === 'rate_limit' || RATE_RE.test(msg);
+  const daily = DAILY_RE.test(msg) || DAILY_RE.test(String(err?.reason || '')) || (Number.isFinite(wait) && wait > 300);
+  return { rate, daily, wait: Number.isFinite(wait) ? wait : null };
+}
 const DUP_RE = /(already|existing|duplicate)/i;
 
 function safeName(s) { return String(s).replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60); }
@@ -462,12 +475,21 @@ async function granolaImport(granola, note, conv) {
     if (!isLast) args.more_parts = true; else args.meeting_ended_at = conv.meeting_ended_at;
 
     for (let attempt = 0; ; attempt++) {
+      if (paceMs) await sleep(paceMs);
       const r = await granola.call('create_meeting_note_from_transcript', args);
       if (r.ok) { last = r; break; }
       const msg = r.text || JSON.stringify(r.data || '');
-      if (DAILY_RE.test(msg)) throw new StopRun(msg);
+      const lim = limitInfo(msg);
+      if (lim.daily) throw new StopRun(msg);
+      if (lim.rate && attempt < 40) {
+        const waitMs = ((lim.wait ?? 5) * 1000) + PACE_MS;
+        if (!paceMs) say(`   Granola asked to slow down. Waiting ${Math.round(waitMs / 1000)}s, then continuing (from now on, about one meeting every ${Math.round(PACE_MS / 1000)}s).`);
+        paceMs = PACE_MS;
+        await sleep(waitMs);
+        continue;
+      }
+      if (lim.rate) throw new StopRun(msg);
       if (DUP_RE.test(msg)) return { outcome: 'existing_meeting', detail: msg.slice(0, 300) };
-      if (RATE_RE.test(msg) && attempt < 5) { await sleep(20000 * (attempt + 1)); continue; }
       throw new Error(msg.slice(0, 500));
     }
     uploadId = last.data?.upload_id || uploadId;
@@ -598,7 +620,7 @@ async function main() {
   if (stopMsg) {
     say('\n  Stopped before finishing:');
     say(`  ${stopMsg.slice(0, 400)}`);
-    say('  If this is Granola\'s daily import limit, run the same command again in 24 hours. It resumes where it stopped.');
+    say('  If this is a Granola limit, run the same command again later (24 hours if it says daily). It resumes where it stopped.');
   } else if (!BACKUP_ONLY && !TEST_N && pending === 0) {
     say('\n  Everything is in Granola.');
   } else if (TEST_N) {

@@ -15,7 +15,7 @@ const mock = await startMock({ port: 7801, notes: makeNotes(60), dailyLimit: 25,
 function run(args = []) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [cli, '--dir', dir, ...args], {
-      env: { ...process.env, AMIE_MCP_URL: `${mock.base}/amie/mcp`, GRANOLA_MCP_URL: `${mock.base}/granola/mcp`, A2G_OPEN_CMD: path.join(here, 'fake-browser.mjs'), NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' },
+      env: { ...process.env, AMIE_MCP_URL: `${mock.base}/amie/mcp`, GRANOLA_MCP_URL: `${mock.base}/granola/mcp`, A2G_OPEN_CMD: path.join(here, 'fake-browser.mjs'), A2G_PACE_MS: '20', NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' },
     });
     let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
     child.on('close', (code) => resolve({ code, out }));
@@ -47,6 +47,8 @@ try {
   assert.deepEqual(mock.stats.rejected, [], 'every transcript line was accepted');
   assert.ok(mock.stats.refreshes > 0, 'expired sessions were refreshed'); assert.equal(mock.stats.logins, 2, 'no extra sign-ins');
   assert.ok(mock.stats.sse > 0, 'event-stream responses were parsed');
+  assert.ok(mock.stats.rateLimited > 0, 'rate limits were hit');
+  assert.ok(!/Rate limit reached/.test(r.out) || /Everything is in Granola/.test(r.out), 'rate limits are waited out, not treated as the daily cap');
   step('resumes across days until everything is imported, with no duplicates');
 
   const before = mock.stats.imports; r = await run();

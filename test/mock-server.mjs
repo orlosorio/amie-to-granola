@@ -47,6 +47,7 @@ export function startMock({ port = 7801, notes = makeNotes(60), dailyLimit = Inf
 
   function create(a) {
     stats.calls++;
+    if (stats.calls % 9 === 0 && !a._retried && (stats.rateLimited = (stats.rateLimited || 0) + 1) && stats.calls !== stats.lastLimited + 1) { stats.lastLimited = stats.calls; return tool('Rate limit reached for this account (shared by all its sessions). Wait at least 1 second before retrying this call; each further call needs another 6 seconds, so retry one call at a time.\n{"error":{"code":"rate_limit","reason":"exhausted","retryable":true,"retry_after_seconds":0}}', true); }
     const t = a.transcript || ''; const lines = t.split('\n');
     const untimed = lines.every((l) => /\[00:00\]: /.test(l));
     if (t.length > (untimed ? 200000 : 100000)) return tool(`Transcript too long: ${t.length} characters`, true);
