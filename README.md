@@ -37,7 +37,7 @@ I built this to leave Amie without losing my history: 1,873 meetings and 1,121 h
    node amie-to-granola.mjs
    ```
 
-5. If it stops at Granola's daily import limit, run the same command again 24 hours later. Repeat until it says **Everything is in Granola**.
+5. If Granola asks it to slow down, the tool waits and continues by itself. If it stops at a daily import limit, run the same command again 24 hours later. Repeat until it says **Everything is in Granola**.
 
 On a Mac, `caffeinate -i node amie-to-granola.mjs` keeps the computer awake while it runs.
 
@@ -92,7 +92,7 @@ Not copied: audio or video, the link to the calendar event, Amie tags and pages.
 
 ## Limits worth knowing
 
-- **Daily import limit.** Granola caps new imports per rolling 24 hours. As of December 2026 its help center listed 500 on paid plans and 50 on the free plan. The tool stops cleanly when it hits the cap; re-run it the next day. See [Granola's import docs](https://docs.granola.ai/help-center/sharing/integrations/import-transcripts-with-mcp).
+- **Granola's limits set the pace.** Granola lets a first batch through quickly and then slows imports down. On my account, 814 meetings went in before it asked for about one import every 6 seconds. The tool waits and keeps going by itself. Granola's help center also lists a daily cap on new imports (500 on paid plans and 50 on the free plan as of December 2026). If you hit it, the tool stops cleanly and you re-run it the next day. See [Granola's import docs](https://docs.granola.ai/help-center/sharing/integrations/import-transcripts-with-mcp).
 - **Duplicates across a team.** Granola skips meetings *you* already have. If a teammate recorded the same meeting in Granola and shared it with you, you will see their note and your imported copy.
 - **Short recordings.** Recordings under 2 minutes are skipped by default because they are usually tests. Use `--include-short` to import them too.
 - **Enterprise workspaces.** A Granola admin may need to enable transcript imports for MCP.
@@ -136,6 +136,8 @@ Both products expose an official [MCP](https://modelcontextprotocol.io) server. 
 
 **"No sign-in after 10 minutes".** Run the command again. Nothing is lost.
 
+**It says Granola asked to slow down.** Expected. It waits and continues by itself, at about one meeting every 6 seconds.
+
 **It stopped with a daily limit message.** Expected. Run the same command again in 24 hours.
 
 **A few meetings show `ERROR`.** Run the command again; only the failed ones are retried. If the same meeting keeps failing, open an issue with the error line (remove anything private).
@@ -148,7 +150,7 @@ Both products expose an official [MCP](https://modelcontextprotocol.io) server. 
 npm test
 ```
 
-The test runs the real CLI against a local stand-in for both servers with synthetic notes. It covers sign-in, token refresh, long transcripts in parts, the daily limit, resuming and duplicate protection. No real accounts and no real data.
+The test runs the real CLI against a local stand-in for both servers with synthetic notes. It covers sign-in, token refresh, long transcripts in parts, rate limits, the daily limit, resuming and duplicate protection. No real accounts and no real data.
 
 ## Credits
 
