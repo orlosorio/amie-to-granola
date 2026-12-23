@@ -41,6 +41,21 @@ I built this to leave Amie without losing my history: 1,873 meetings and 1,121 h
 
 On a Mac, `caffeinate -i node amie-to-granola.mjs` keeps the computer awake while it runs.
 
+## Only want to export your Amie notes?
+
+You don't need Granola for that. This saves every Amie note to your computer and stops there:
+
+```bash
+node amie-to-granola.mjs --export
+```
+
+It signs in to Amie only, with read-only access, and writes two things to `~/amie-to-granola`:
+
+- `amie-export/`: one Markdown file per meeting, with the date, attendees, Amie's summary and the full transcript with speakers and timestamps. Open them in any editor, or drop them into Obsidian, Notion or an AI assistant.
+- `amie-backup/`: the same notes as raw JSON, for scripts.
+
+Add `--test` to try it with 3 notes first, `--since 2026-01-01` for a date range, or `--dir ~/Documents/amie` to choose the folder. Step by step on [orlandosorio.com/export-amie-meeting-notes](https://www.orlandosorio.com/export-amie-meeting-notes).
+
 ## What you will see
 
 ```text
@@ -86,7 +101,8 @@ Not copied: audio or video, the link to the calendar event, Amie tags and pages.
 | `--include-short` | Also import recordings shorter than 2 minutes |
 | `--min-seconds N` | Skip recordings shorter than N seconds (default 120) |
 | `--keep-titles` | Keep generic titles such as "Ad-hoc meeting" |
-| `--backup-only` | Only download the local Amie backup, do not touch Granola |
+| `--export` | Only export your Amie notes as Markdown and JSON. Granola is not needed |
+| `--backup-only` | Only download the JSON backup of your Amie notes, do not touch Granola |
 | `--dir PATH` | Working folder (default: `~/amie-to-granola`) |
 | `--logout` | Delete the saved Amie and Granola sessions from this computer |
 
@@ -105,6 +121,7 @@ Everything lives in `~/amie-to-granola` (change it with `--dir`):
 | File | What it is |
 | --- | --- |
 | `amie-backup/` | One JSON file per Amie note: transcript, summary, attendees, dates |
+| `amie-export/` | One Markdown file per Amie note. Only created with `--export` |
 | `progress.json` | Which meetings are done, and the Granola note each one became |
 | `run.log` | Everything the tool printed |
 | `session-amie.json`, `session-granola.json` | Your sign-in sessions, readable only by your user |
@@ -150,7 +167,7 @@ Both products expose an official [MCP](https://modelcontextprotocol.io) server. 
 npm test
 ```
 
-The test runs the real CLI against a local stand-in for both servers with synthetic notes. It covers sign-in, token refresh, long transcripts in parts, rate limits, the daily limit, resuming and duplicate protection. No real accounts and no real data.
+The test runs the real CLI against a local stand-in for both servers with synthetic notes. It covers sign-in, token refresh, long transcripts in parts, rate limits, the daily limit, resuming, duplicate protection and the Markdown export. No real accounts and no real data.
 
 ## Credits
 

@@ -24,12 +24,13 @@ import { fileURLToPath } from 'node:url';
 
 const AMIE_URL = process.env.AMIE_MCP_URL || 'https://mcp.amie.so/mcp';
 const GRANOLA_URL = process.env.GRANOLA_MCP_URL || 'https://mcp.granola.ai/mcp';
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
 const opt = (f) => { const i = argv.indexOf(f); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : null; };
 const DATA_DIR = path.resolve(opt('--dir') || process.env.A2G_DIR || path.join(os.homedir(), 'amie-to-granola'));
 const BACKUP_DIR = path.join(DATA_DIR, 'amie-backup');
+const EXPORT_DIR = path.join(DATA_DIR, 'amie-export');
 const STATE_FILE = path.join(DATA_DIR, 'progress.json');
 const LOG_FILE = path.join(DATA_DIR, 'run.log');
 const BASE_PORT = 53682;
@@ -40,8 +41,9 @@ const GENERIC_TITLES = new Set(['ad-hoc meeting', 'untitled', 'untitled meeting'
 const EMAIL_RE = /^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/;
 
 const TEST_N = has('--test') ? (parseInt(opt('--test'), 10) || 3) : 0;
-const MIN_SECONDS = has('--include-short') ? 0 : (opt('--min-seconds') !== null ? Math.max(0, parseInt(opt('--min-seconds'), 10) || 0) : 120);
-const BACKUP_ONLY = has('--backup-only');
+const EXPORT = has('--export');
+const MIN_SECONDS = opt('--min-seconds') !== null ? Math.max(0, parseInt(opt('--min-seconds'), 10) || 0) : (has('--include-short') || EXPORT ? 0 : 120);
+const BACKUP_ONLY = has('--backup-only') || EXPORT;
 const KEEP_TITLES = has('--keep-titles');
 const OLDEST_FIRST = has('--oldest-first');
 const SINCE = opt('--since');
@@ -53,6 +55,7 @@ Copy every meeting transcript from Amie into Granola.
 Usage
   node amie-to-granola.mjs --test         Import 3 meetings first, to check the result
   node amie-to-granola.mjs                Import everything (safe to re-run, resumes where it stopped)
+  node amie-to-granola.mjs --export       Only export your Amie notes to Markdown and JSON files
 
 Options
   --test [N]           Import only N meetings (default 3)
@@ -62,7 +65,8 @@ Options
   --include-short      Also import recordings shorter than 2 minutes
   --min-seconds N      Skip recordings shorter than N seconds (default 120)
   --keep-titles        Keep generic titles such as "Ad-hoc meeting" (default: use Amie's suggested title)
-  --backup-only        Only download the local Amie backup, do not touch Granola
+  --export             Only export your Amie notes to this computer as Markdown and JSON. Granola is not needed
+  --backup-only        Only download the JSON backup of your Amie notes, do not touch Granola
   --dir PATH           Working folder (default: ~/amie-to-granola)
   --logout             Delete the saved Amie and Granola sessions from this computer
   --version, --help
@@ -456,6 +460,39 @@ function limitInfo(msg) {
 }
 const DUP_RE = /(already|existing|duplicate)/i;
 
+// Readable Markdown version of an Amie note: details, Amie's summary and the full transcript.
+export function toMarkdown(note) {
+  const det = note.transcript_detailed || {};
+  const m = note.meeting || {};
+  const oneLine = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+  const title = oneLine(note.title) || 'Amie meeting';
+  const out = [`# ${title}`, ''];
+  const start = m.startAt || note.createdAt;
+  if (start) out.push(`- Date: ${start}`);
+  const dur = note.duration || det.duration || 0;
+  if (dur) out.push(`- Duration: ${Math.max(1, Math.round(dur / 60))} min`);
+  const emails = [...new Set((m.attendees || []).map((a) => oneLine(a.email)).filter(Boolean))];
+  if (emails.length) out.push(`- Attendees: ${emails.join(', ')}`);
+  if (oneLine(note.suggestedTitle) && oneLine(note.suggestedTitle) !== title) out.push(`- Suggested title: ${oneLine(note.suggestedTitle)}`);
+  if (note.webUrl) out.push(`- Amie note: ${note.webUrl}`);
+  const summary = String(note.mdSummary || note.summary || '').trim();
+  if (summary) out.push('', '## Summary (from Amie)', '', summary.replace(/^(#{1,5}) /gm, '##$1 '));
+  out.push('', '## Transcript', '');
+  const segs = [...(det.segments || [])].sort((a, b) => (a.start || 0) - (b.start || 0));
+  let lines = 0;
+  for (const s of segs) {
+    const text = oneLine(s.text);
+    if (!text) continue;
+    out.push(`**${cleanSpeaker(s.speakerName)}** [${ts(s.start)}]: ${text}`, '');
+    lines++;
+  }
+  if (!lines && typeof note.transcript === 'string' && note.transcript.trim()) {
+    for (const raw of note.transcript.split(/\r?\n/)) { if (oneLine(raw)) { out.push(oneLine(raw), ''); lines++; } }
+  }
+  if (!lines) out.push('_No transcript in Amie for this note._', '');
+  return out.join('\n');
+}
+
 function safeName(s) { return String(s).replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60); }
 
 async function granolaImport(granola, note, conv) {
@@ -515,6 +552,7 @@ async function main() {
     return;
   }
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  if (EXPORT) fs.mkdirSync(EXPORT_DIR, { recursive: true });
   say('==============================================');
   say(` amie-to-granola ${VERSION}`);
   say(`  Working folder and backup: ${DATA_DIR}`);
@@ -554,7 +592,7 @@ async function main() {
   }
 
   // 3) Migration
-  say(`\n3/3 ${BACKUP_ONLY ? 'Downloading the Amie backup' : 'Copying meetings into Granola'} (${OLDEST_FIRST ? 'oldest' : 'newest'} first)...`);
+  say(`\n3/3 ${EXPORT ? 'Exporting your Amie notes' : BACKUP_ONLY ? 'Downloading the Amie backup' : 'Copying meetings into Granola'} (${OLDEST_FIRST ? 'oldest' : 'newest'} first)...`);
   const state = readJson(STATE_FILE, { done: {} });
   const count = { imported: 0, existing: 0, already: 0, short: 0, empty: 0, failed: 0, before: 0 };
   let processed = 0; let consecutiveFails = 0; let stopMsg = null;
@@ -576,7 +614,8 @@ async function main() {
         note = r.data;
         writeJson(backupFile, note);
       }
-      if (BACKUP_ONLY) { processed++; process.stdout.write(`\r   ${processed} notes backed up...`); continue; }
+      if (EXPORT) fs.writeFileSync(path.join(EXPORT_DIR, `${date}_${safeName(n.title || 'note')}_${n.id}.md`), toMarkdown(note));
+      if (BACKUP_ONLY) { processed++; process.stdout.write(`\r   ${processed} notes ${EXPORT ? 'exported' : 'backed up'}...`); continue; }
 
       const conv = convert(note);
       if (!conv.parts.length) {
@@ -616,13 +655,22 @@ async function main() {
     say(`  Total done so far:              ${doneInScope} of ${notes.length}`);
     say(`  Still pending:                  ${TEST_N ? `${pending} (test mode)` : pending}`);
   }
-  say(`  Amie backup: ${BACKUP_DIR}`);
+  if (BACKUP_ONLY) {
+    say(`  Notes ${EXPORT ? 'exported' : 'backed up'} in this run:  ${processed}${TEST_N ? ' (test mode)' : ''}`);
+    if (count.short) say(`  Skipped (shorter than ${MIN_SECONDS}s):     ${count.short}`);
+    if (count.failed) say(`  Errors:                        ${count.failed}`);
+  }
+  if (EXPORT) say(`  Markdown files: ${EXPORT_DIR}`);
+  say(`  ${EXPORT ? 'JSON files:    ' : 'Amie backup:'} ${BACKUP_DIR}`);
+  if (EXPORT && !stopMsg && !TEST_N) say('\n  Export finished. Run with --logout to remove the saved Amie session from this computer.');
   if (stopMsg) {
     say('\n  Stopped before finishing:');
     say(`  ${stopMsg.slice(0, 400)}`);
     say('  If this is a Granola limit, run the same command again later (24 hours if it says daily). It resumes where it stopped.');
   } else if (!BACKUP_ONLY && !TEST_N && pending === 0) {
     say('\n  Everything is in Granola.');
+  } else if (TEST_N && BACKUP_ONLY) {
+    say('\n  Test finished. Open the files and, if they look right, run the command without --test.');
   } else if (TEST_N) {
     say('\n  Test finished. Check those meetings in Granola and, if they look right, run the command without --test.');
   }

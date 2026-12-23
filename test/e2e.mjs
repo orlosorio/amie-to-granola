@@ -14,7 +14,7 @@ const mock = await startMock({ port: 7801, notes: makeNotes(60), dailyLimit: 25,
 
 function run(args = []) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [cli, '--dir', dir, ...args], {
+    const child = spawn(process.execPath, [cli, ...(args.includes('--dir') ? [] : ['--dir', dir]), ...args], {
       env: { ...process.env, AMIE_MCP_URL: `${mock.base}/amie/mcp`, GRANOLA_MCP_URL: `${mock.base}/granola/mcp`, A2G_OPEN_CMD: path.join(here, 'fake-browser.mjs'), A2G_PACE_MS: '20', NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' },
     });
     let out = ''; child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { out += d; });
@@ -59,6 +59,21 @@ try {
   assert.equal(fs.readdirSync(path.join(dir, 'amie-backup')).length, longNotes);
   assert.equal(fs.statSync(path.join(dir, 'session-amie.json')).mode & 0o777, 0o600);
   step('backup is complete and session files are private');
+
+  const exportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'a2g-export-'));
+  const importsBefore = mock.stats.imports;
+  r = await run(['--export', '--dir', exportDir]);
+  assert.equal(r.code, 0, r.out);
+  const md = fs.readdirSync(path.join(exportDir, 'amie-export'));
+  assert.equal(md.length, mock.notes.length, 'one Markdown file per note, short recordings included');
+  assert.equal(fs.readdirSync(path.join(exportDir, 'amie-backup')).length, mock.notes.length);
+  const sample = fs.readFileSync(path.join(exportDir, 'amie-export', md.find((f) => f.includes('note-0059'))), 'utf8');
+  assert.match(sample, /^# /); assert.match(sample, /## Summary \(from Amie\)/); assert.match(sample, /## Transcript/); assert.match(sample, /\*\*Ana Example\*\* \[00:00:0\d\]: /);
+  assert.ok(!fs.existsSync(path.join(exportDir, 'session-granola.json')), 'export never signs in to Granola');
+  assert.equal(mock.stats.imports, importsBefore, 'export never writes to Granola');
+  assert.match(r.out, /Export finished/);
+  fs.rmSync(exportDir, { recursive: true, force: true });
+  step('--export writes Markdown and JSON without touching Granola');
 
   r = await run(['--logout']);
   assert.ok(!fs.existsSync(path.join(dir, 'session-amie.json')) && !fs.existsSync(path.join(dir, 'session-granola.json')));
